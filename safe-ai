@@ -106,12 +106,21 @@ for env_name in LOCAL_LLM_PROXY_TARGET_HOST LOCAL_LLM_PROXY_TARGET_PORT LOCAL_LL
   fi
 done
 
+# 6. Optional container name. By default, Podman generates a unique name so
+# multiple sandboxes can run concurrently.
+if [[ -n "${SAFE_AI_CONTAINER_NAME:-}" ]]; then
+  if [[ ! "$SAFE_AI_CONTAINER_NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]]; then
+    echo "❌ Error: SAFE_AI_CONTAINER_NAME contains invalid characters" >&2
+    exit 1
+  fi
+  PODMAN_ARGS+=("--name" "$SAFE_AI_CONTAINER_NAME")
+fi
+
 # --- RUN THE SANDBOX ---
 echo "🤖 Starting AI Sandbox for $USER..."
 echo "📁 Writable mount: $MOUNT_REAL -> $CONTAINER_MOUNT_POINT"
 
 podman run --rm -it \
-  --name safe-ai \
   --hostname safe-ai \
   --security-opt no-new-privileges \
   "${PODMAN_ARGS[@]}" \

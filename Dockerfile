@@ -2,6 +2,8 @@ FROM ubuntu:26.04
 
 # Avoid prompts during installation
 ENV DEBIAN_FRONTEND=noninteractive
+# Keep version-matched Playwright browsers in the mounted project's node_modules.
+ENV PLAYWRIGHT_BROWSERS_PATH=0
 # Overridden by argument passed by the build script
 ARG USER_NAME=ubuntu
 
@@ -10,6 +12,11 @@ RUN apt-get update \
     bash ca-certificates coreutils findutils procps socat \
     build-essential python3-pip python3-venv ripgrep fd-find git \
     rsync \
+    xvfb \
+    fonts-noto-color-emoji fonts-unifont fonts-liberation \
+    fonts-ipafont-gothic fonts-wqy-zenhei fonts-tlwg-loma-otf \
+    fonts-freefont-ttf xfonts-cyrillic xfonts-scalable \
+    libfontconfig1 libfreetype6 \
     libnss3 libnspr4 \
     libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 \
     libcups2t64 \

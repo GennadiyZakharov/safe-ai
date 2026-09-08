@@ -9,7 +9,7 @@ stores the AI tool configuration in a separate persistent directory.
 
 ## What It Does
 
-- Runs a disposable Podman container named `safe-ai`.
+- Runs a disposable Podman container with an automatically generated name.
 - Mounts the current Git repository read-write inside the container.
 - Persists Codex configuration in `~/.codex-docker`.
 - Mounts selected host files and tool directories read-only.
@@ -85,6 +85,14 @@ all projects under `~/programming`:
 
 ```bash
 SAFE_AI_MOUNT_SCOPE=programming ./path/to/safe-ai
+```
+
+Podman automatically assigns a unique container name, so multiple Safe-AI
+sessions can run at the same time. To use a specific name for a session, set
+`SAFE_AI_CONTAINER_NAME`:
+
+```bash
+SAFE_AI_CONTAINER_NAME=safe-ai-my-project ./path/to/safe-ai
 ```
 
 Edit the arrays in `safe-ai` to change which host home paths are exposed
