@@ -102,6 +102,125 @@ Read-only home mounts use Podman's shared SELinux relabeling option `z` by
 default. This is harmless on hosts without SELinux, such as typical Ubuntu
 installations using AppArmor.
 
+## AMD GPU Passthrough
+
+Enable GPU compute access when starting a new sandbox **on the host**:
+
+```bash
+SAFE_AI_GPU=amd ./path/to/safe-ai
+```
+
+This passes `/dev/kfd` and `/dev/dri/renderD128` with read/write access. To
+select a different render node:
+
+```bash
+SAFE_AI_GPU=amd SAFE_AI_GPU_RENDER_NODE=/dev/dri/renderD129 ./path/to/safe-ai
+```
+
+The launcher checks that both devices exist and your host user can read and
+write them. GPU access is enabled by default; use `SAFE_AI_GPU=none` to disable
+it. These launcher options require a new sandbox session; no image rebuild is needed.
+They do not install ROCm, PyTorch, or a local model runtime.
+
+The existing `--userns=keep-id` preserves access granted by host per-user device
+ACLs, including the ACLs observed in `gpu-host-report.txt`. This works with the
+host's current `runc` runtime. On a host granting device access only through
+supplementary groups, configure per-user device ACLs on the host or use `crun`
+with `--group-add=keep-groups`; the launcher does not configure either for you.
+See [Podman's device and group permissions documentation](https://docs.podman.io/en/v5.7.0/markdown/podman-run.1.html#device-host-device-container-device-permissions).
+
+Inside the new sandbox, check device visibility and permissions without
+installing GPU software:
+
+```bash
+ls -l /dev/kfd /dev/dri/renderD128
+python3 - <<'PY'
+import os
+
+for device in ('/dev/kfd', '/dev/dri/renderD128'):
+    fd = os.open(device, os.O_RDWR | os.O_CLOEXEC)
+    os.close(fd)
+    print(f'{device}: opened successfully')
+PY
+```
+
+Adjust the render-node path above if you selected another device. Opening the
+nodes verifies device access; running compute also requires compatible GPU
+libraries inside the sandbox. The GPU remains shared with host applications.
+
+## Host-managed Conda Environment for ROCm PyTorch
+
+Create the environment on the host under `~/apps/miniforge3/envs/pytorch-rocm10`.
+The launcher already mounts `~/apps` read-only at the same absolute path in the
+sandbox. Agents can run its Python and packages, while package installation and
+updates remain under your control on the host. No image rebuild is needed.
+
+This recipe matches the working environment: Python 3.12 (currently 3.12.16),
+PyTorch `2.15.0+rocm10.2.0`, and ROCm SDK `10.2.0`, with AMD's `device-gfx1101`
+packages for the RX 7800 XT. It follows
+[AMD's PyTorch installation instructions](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/frameworks/pytorch/install.html?rocm-ver=10.2.0).
+Conda supplies Python, pip, NumPy, and `libnuma`; pip supplies PyTorch and the
+ROCm libraries. The wrapper adds the environment's library directory so
+`libnuma` is available inside the current base image. Development tools for
+building custom HIP extensions are a separate installation.
+
+[AMD's ROCm 10.2 compatibility matrix](https://rocm.docs.amd.com/en/docs-10.2.0/compatibility/compatibility-matrix.html)
+includes this GPU and Ubuntu 26.04.1 with kernel 7.0. For Radeon, it lists AMD
+GPU driver 31.60.0 or 31.70.0. Driver installation and updates belong on the
+host; the environment setup script does not change them. The original
+`gpu-host-report.txt` predates this environment and lists the host's system ROCm
+7.1 packages, which are separate from the environment's ROCm 10.2 libraries.
+The report script now also reads the Conda environment's package versions.
+There is no need to install a driver in the container or bind-mount the host's
+`/usr/lib` or `/opt/rocm` into it.
+
+Run this **on the host**, as your normal user, without `sudo`:
+
+```bash
+cd ~/programming/safe-ai
+set -o pipefail
+bash scripts/setup-rocm-conda-host.sh 2>&1 | tee pytorch-rocm-setup.log
+```
+
+Allow space for multi-GB downloads and the unpacked packages. The setup creates
+a dedicated environment, checks pip dependencies, saves `conda-explicit.txt`
+and `pip-freeze.txt` inside the environment, and runs a small GPU matrix
+multiplication compared with CPU results. It does not install drivers, start
+containers, or download LLMs. If the matching environment was already created
+manually, the script verifies its package metadata and keeps its installed
+packages. It refuses to modify an unrelated existing environment. Rerunning it
+can resume the pip installation in an environment created by this recipe.
+
+After setup, run the same check **inside safe-ai**:
+
+```bash
+bash scripts/with-rocm-env.sh python scripts/check-rocm-pytorch.py
+```
+
+Run agent-written scripts with the same wrapper:
+
+```bash
+bash scripts/with-rocm-env.sh python my_gpu_script.py
+```
+
+For an interactive shell, run `bash scripts/with-rocm-env.sh bash`. The wrapper
+activates Conda and sets runtime library and cache paths for its command.
+PyTorch uses the `torch.cuda` API and `device="cuda"` on AMD too; the ROCm build
+is identified by a nonempty `torch.version.hip`. Leave
+`HSA_OVERRIDE_GFX_VERSION` unset so diagnostics use the real `gfx1101` device.
+The check reports the ROCm SDK version separately from the HIP build version:
+SDK `10.2.0` currently reports HIP `7.17.26434`; these component versions have
+different numbering and do not indicate that the environment is using ROCm 7.
+The check establishes basic compute operation, not long-term hardware stability.
+
+Runtime caches normally go to the container's writable `~/.cache`. To preserve
+them in the mounted project, prefix the wrapper command with
+`XDG_CACHE_HOME="$PWD/.cache/rocm"` and keep that cache out of version control.
+The read-only environment cannot be extended from inside the sandbox; add
+packages from the host. `SAFE_AI_CONDA_ROOT` and `SAFE_AI_ROCM_ENV_PREFIX` can
+override the paths in both scripts, but custom locations must also be exposed
+inside the container at the same absolute path.
+
 ## Local LLM Proxy
 
 By default, the entrypoint maps container-local requests from:

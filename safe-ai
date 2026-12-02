@@ -116,9 +116,42 @@ if [[ -n "${SAFE_AI_CONTAINER_NAME:-}" ]]; then
   PODMAN_ARGS+=("--name" "$SAFE_AI_CONTAINER_NAME")
 fi
 
+# 7. Optional AMD compute device passthrough. With --userns=keep-id, host
+# per-user device ACLs also apply inside the rootless container. Group-only
+# device access needs crun's --group-add=keep-groups instead (see README).
+GPU_MODE="${SAFE_AI_GPU:-amd}"
+case "$GPU_MODE" in
+  none) ;;
+  amd)
+    GPU_RENDER_NODE="${SAFE_AI_GPU_RENDER_NODE:-/dev/dri/renderD128}"
+    if [[ ! "$GPU_RENDER_NODE" =~ ^/dev/dri/renderD[0-9]+$ ]]; then
+      echo "❌ Error: SAFE_AI_GPU_RENDER_NODE must be a /dev/dri/renderD<number> path" >&2
+      exit 1
+    fi
+    for gpu_device in /dev/kfd "$GPU_RENDER_NODE"; do
+      if [[ ! -c "$gpu_device" ]]; then
+        echo "❌ Error: GPU device is missing or is not a character device: $gpu_device" >&2
+        exit 1
+      fi
+      if [[ ! -r "$gpu_device" || ! -w "$gpu_device" ]]; then
+        echo "❌ Error: Your host user needs read/write access to $gpu_device" >&2
+        exit 1
+      fi
+      PODMAN_ARGS+=("--device" "$gpu_device:$gpu_device:rw")
+    done
+    ;;
+  *)
+    echo "❌ Error: SAFE_AI_GPU must be 'none' or 'amd'" >&2
+    exit 1
+    ;;
+esac
+
 # --- RUN THE SANDBOX ---
 echo "🤖 Starting AI Sandbox for $USER..."
 echo "📁 Writable mount: $MOUNT_REAL -> $CONTAINER_MOUNT_POINT"
+if [[ "$GPU_MODE" == amd ]]; then
+  echo "🎮 AMD GPU devices: /dev/kfd and $GPU_RENDER_NODE"
+fi
 
 podman run --rm -it \
   --hostname safe-ai \
