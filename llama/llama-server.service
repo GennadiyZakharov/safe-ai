@@ -1,0 +1,22 @@
+[Unit]
+Description=Local llama.cpp inference server
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=exec
+WorkingDirectory=%h
+EnvironmentFile=%h/.config/llama/server.env
+
+ExecStart=%h/apps/llama/bin/llama-server \
+    --no-mmproj \
+    --jinja \
+    --offline
+
+Restart=on-failure
+RestartSec=10
+KillSignal=SIGINT
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target
