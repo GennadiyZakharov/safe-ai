@@ -5,7 +5,7 @@ set -euo pipefail
 SERVER="${LLAMA_SERVER_BIN:-$HOME/apps/llama/bin/llama-server}"
 MODEL="${LLAMA_MODEL:-unsloth/Qwen3.5-9B-GGUF:Q6_K}"
 
-export LLAMA_CACHE="${LLAMA_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/llama.cpp}"
+export HF_HUB_CACHE="${HF_HUB_CACHE:-/home/gena/.cache/huggingface/hub}"
 
 mkdir -p "$LLAMA_CACHE"
 
