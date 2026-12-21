@@ -1,0 +1,6 @@
+#!/bin/bash
+set -a
+source home/gena/.config/llama/server.env
+set +a
+
+/home/gena/apps/llama/bin/llama-server --no-mmproj --jinja
