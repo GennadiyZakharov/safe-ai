@@ -70,21 +70,27 @@ CONTAINER_USER_HOME="/home/$USER"
 CONTAINER_MOUNT_POINT="$CONTAINER_USER_HOME/programming${MOUNT_REL_PATH}"
 CONTAINER_WORKDIR="$CONTAINER_MOUNT_POINT${WORKDIR_REL_PATH}"
 
-# --- PERSISTENT AI CONFIG ---
-# This is where Codex saves its own settings (Read-Write).
+# --- PERSISTENT AI CONFIG AND DATA ---
+# Codex settings and OpenCode settings/data persist across sandbox sessions.
 CODEX_CONFIG_HOST="$HOME/.codex-docker"
-mkdir -p "$CODEX_CONFIG_HOST"
+OPENCODE_CONFIG_HOST="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
+OPENCODE_DATA_HOST="${XDG_DATA_HOME:-$HOME/.local/share}/opencode"
+mkdir -p "$CODEX_CONFIG_HOST" "$OPENCODE_CONFIG_HOST" "$OPENCODE_DATA_HOST"
 
 # --- PODMAN MOUNT LOGIC ---
-# Writable mounts use :Z for SELinux compatibility.
-# Read-only home mounts use :z so shared read-only paths work on SELinux hosts.
+# Repository and Codex mounts use :Z for SELinux compatibility.
+# Shared home mounts use :z so concurrent sandboxes can access them on SELinux hosts.
 PODMAN_ARGS=()
 
 # 1. Main Workspace (Read-Write)
 PODMAN_ARGS+=("-v" "$MOUNT_REAL:$CONTAINER_MOUNT_POINT:rw,Z")
 
-# 2. AI Tool Config (Read-Write)
+# 2. AI Tool Config and Data (Read-Write)
 PODMAN_ARGS+=("-v" "$CODEX_CONFIG_HOST:$CONTAINER_USER_HOME/.codex:rw,Z")
+# OpenCode configuration and data are shared with the host and concurrent sandboxes.
+PODMAN_ARGS+=("-v" "$OPENCODE_CONFIG_HOST:$CONTAINER_USER_HOME/.config/opencode:rw,z")
+PODMAN_ARGS+=("-v" "$OPENCODE_DATA_HOST:$CONTAINER_USER_HOME/.local/share/opencode:rw,z")
+PODMAN_ARGS+=("-v" "$OPENCODE_DATA_HOST:$CONTAINER_USER_HOME/.local/state:rw,z")
 
 # 3. Mount RO Directories
 for rel in "${READONLY_HOME_DIRS[@]}"; do
@@ -105,6 +111,23 @@ for env_name in LOCAL_LLM_PROXY_TARGET_HOST LOCAL_LLM_PROXY_TARGET_PORT LOCAL_LL
     PODMAN_ARGS+=("-e" "$env_name=${!env_name}")
   fi
 done
+
+# pasta's normal host mapping reaches the host's external address, not 127.0.0.1.
+# Use a separate address for loopback, leaving Podman's DNS (.1) and normal
+# host mapping (.2) intact. This exposes host loopback services to this sandbox.
+HOST_LOOPBACK="${SAFE_AI_HOST_LOOPBACK:-1}"
+case "$HOST_LOOPBACK" in
+  0|1) ;;
+  *)
+    echo "Error: SAFE_AI_HOST_LOOPBACK must be '0' or '1'." >&2
+    exit 1
+    ;;
+esac
+if [[ "$HOST_LOOPBACK" == 1 && "${ENABLE_LOCAL_LLM_PROXY:-1}" == 1 && \
+      "${LOCAL_LLM_PROXY_TARGET_HOST:-host.containers.internal}" == host.containers.internal ]]; then
+  PODMAN_ARGS+=("--network=pasta:--map-host-loopback,169.254.1.3")
+  PODMAN_ARGS+=("--add-host=host.containers.internal:169.254.1.3")
+fi
 
 # 6. Optional container name. By default, Podman generates a unique name so
 # multiple sandboxes can run concurrently.

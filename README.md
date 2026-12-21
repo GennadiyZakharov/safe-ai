@@ -5,13 +5,16 @@ development workspace with a narrower view of the host machine.
 
 It starts an Ubuntu container, mounts the current repository as the writable
 workspace, mounts selected home-directory files and folders as read-only, and
-stores the AI tool configuration in a separate persistent directory.
+stores AI tool configuration in persistent home directories.
 
 ## What It Does
 
 - Runs a disposable Podman container with an automatically generated name.
 - Mounts the current Git repository read-write inside the container.
 - Persists Codex configuration in `~/.codex-docker`.
+- Shares OpenCode configuration from `~/.config/opencode` and data from
+  `~/.local/share/opencode` read-write with the container. See
+  [OpenCode setup](opencode/README.md).
 - Mounts selected host files and tool directories read-only.
 - Exposes a local host LLM endpoint inside the container at `127.0.0.1:8100`.
 
@@ -235,6 +238,21 @@ to the host endpoint:
 host.containers.internal:8100
 ```
 
+For the default proxy target, the launcher explicitly selects rootless pasta
+networking and maps `host.containers.internal` (`169.254.1.3` in this setup) to
+host loopback. This reaches llama.cpp with `LLAMA_ARG_HOST=127.0.0.1`.
+Podman's default host mapping reaches the host's external address instead;
+it can return `Connection refused` for a loopback-only service. See the
+[pasta address mapping documentation](https://passt.top/builds/latest/web/passt.1.html).
+
+This mapping also makes other host loopback services reachable from the sandbox.
+Set `SAFE_AI_HOST_LOOPBACK=0` on the host to keep Podman's normal networking.
+The mapping is skipped when the LLM proxy is disabled or its target is a different
+hostname. This option requires a host pasta version supporting
+`--map-host-loopback` (provided by the `passt` package on Ubuntu).
+Start a new sandbox from the host to apply launcher networking changes;
+an image rebuild is unnecessary.
+
 It also exports:
 
 ```bash
@@ -249,6 +267,21 @@ LOCAL_LLM_PROXY_TARGET_HOST=host.containers.internal
 LOCAL_LLM_PROXY_TARGET_PORT=8100
 LOCAL_LLM_PROXY_LISTEN_PORT=8100
 ENABLE_LOCAL_LLM_PROXY=1
+```
+
+If the proxy reports `Connection refused`, run this read-only diagnostic
+**on the host** and inspect `local-llm-host.log`:
+
+```bash
+bash scripts/check-local-llm-host.sh > local-llm-host.log 2>&1
+```
+
+It checks the service, listening socket, pasta support, and HTTP endpoints.
+The host must answer `http://127.0.0.1:8100/health` before the sandbox can use it.
+Inside a newly started sandbox, verify the proxy with:
+
+```bash
+python3 -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:8100/health", timeout=5).read().decode())'
 ```
 
 ## Security Model
