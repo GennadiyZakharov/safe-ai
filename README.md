@@ -99,7 +99,19 @@ SAFE_AI_CONTAINER_NAME=safe-ai-my-project ./path/to/safe-ai
 ```
 
 Edit the arrays in `safe-ai` to change which host home paths are exposed
-read-only.
+read-only (`READONLY_HOME_DIRS` and `READONLY_HOME_FILES`) or read-write
+(`READWRITE_HOME_DIRS` and `READWRITE_HOME_FILES`). Writable entries use
+`host-path:container-home-relative-path:mount-options`, for example:
+
+```bash
+READWRITE_HOME_DIRS+=(".my-tool:.my-tool:rw,z")
+READWRITE_HOME_FILES+=(".my-toolrc:.my-toolrc:rw,z")
+```
+
+Host paths may be relative to `$HOME` or absolute; container paths are relative
+to the container user's home. Missing writable directories are created;
+writable files are mounted only if they already exist. The default entries
+preserve the Codex and OpenCode mounts, including host XDG directory overrides.
 
 Read-only home mounts use Podman's shared SELinux relabeling option `z` by
 default. This is harmless on hosts without SELinux, such as typical Ubuntu

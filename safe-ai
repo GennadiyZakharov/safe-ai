@@ -16,6 +16,21 @@ READONLY_HOME_FILES=(
   ".condarc"
 )
 
+# Writable home mounts use "<host-path>:<container-home-relative-path>:<options>".
+# Host paths can be absolute or relative to $HOME. Use z for shared mounts,
+# or Z for private SELinux relabeling. Missing directories are created.
+READWRITE_HOME_DIRS=(
+  ".codex-docker:.codex:rw,Z"
+  ".config/opencode:.config/opencode:rw,z"
+  ".local/share/opencode:.local/share/opencode:rw,z"
+  ".local/state/opencode:.local/state/opencode:rw,z"
+)
+
+# Same entry format as READWRITE_HOME_DIRS; only existing files are mounted.
+READWRITE_HOME_FILES=(
+  # ".toolrc:.toolrc:rw,z"
+)
+
 # --- WORKSPACE LOGIC ---
 # Ensures the AI only works within your specified programming directory.
 PROGRAMMING_DIR="$HOME/programming"
@@ -70,13 +85,6 @@ CONTAINER_USER_HOME="/home/$USER"
 CONTAINER_MOUNT_POINT="$CONTAINER_USER_HOME/programming${MOUNT_REL_PATH}"
 CONTAINER_WORKDIR="$CONTAINER_MOUNT_POINT${WORKDIR_REL_PATH}"
 
-# --- PERSISTENT AI CONFIG AND DATA ---
-# Codex settings and OpenCode settings/data persist across sandbox sessions.
-CODEX_CONFIG_HOST="$HOME/.codex-docker"
-OPENCODE_CONFIG_HOST="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
-OPENCODE_DATA_HOST="${XDG_DATA_HOME:-$HOME/.local/share}/opencode"
-mkdir -p "$CODEX_CONFIG_HOST" "$OPENCODE_CONFIG_HOST" "$OPENCODE_DATA_HOST"
-
 # --- PODMAN MOUNT LOGIC ---
 # Repository and Codex mounts use :Z for SELinux compatibility.
 # Shared home mounts use :z so concurrent sandboxes can access them on SELinux hosts.
@@ -85,12 +93,21 @@ PODMAN_ARGS=()
 # 1. Main Workspace (Read-Write)
 PODMAN_ARGS+=("-v" "$MOUNT_REAL:$CONTAINER_MOUNT_POINT:rw,Z")
 
-# 2. AI Tool Config and Data (Read-Write)
-PODMAN_ARGS+=("-v" "$CODEX_CONFIG_HOST:$CONTAINER_USER_HOME/.codex:rw,Z")
-# OpenCode configuration and data are shared with the host and concurrent sandboxes.
-PODMAN_ARGS+=("-v" "$OPENCODE_CONFIG_HOST:$CONTAINER_USER_HOME/.config/opencode:rw,z")
-PODMAN_ARGS+=("-v" "$OPENCODE_DATA_HOST:$CONTAINER_USER_HOME/.local/share/opencode:rw,z")
-PODMAN_ARGS+=("-v" "$OPENCODE_DATA_HOST:$CONTAINER_USER_HOME/.local/state:rw,z")
+# 2. Mount RW Directories and Files
+for entry in "${READWRITE_HOME_DIRS[@]}"; do
+  IFS=: read -r host_path container_rel mount_opts <<< "$entry"
+  [[ "$host_path" == /* ]] || host_path="$HOME/$host_path"
+  mkdir -p -- "$host_path"
+  PODMAN_ARGS+=("-v" "$host_path:$CONTAINER_USER_HOME/$container_rel:$mount_opts")
+done
+
+for entry in "${READWRITE_HOME_FILES[@]}"; do
+  IFS=: read -r host_path container_rel mount_opts <<< "$entry"
+  [[ "$host_path" == /* ]] || host_path="$HOME/$host_path"
+  if [[ -f "$host_path" ]]; then
+    PODMAN_ARGS+=("-v" "$host_path:$CONTAINER_USER_HOME/$container_rel:$mount_opts")
+  fi
+done
 
 # 3. Mount RO Directories
 for rel in "${READONLY_HOME_DIRS[@]}"; do
